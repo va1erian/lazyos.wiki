@@ -14,7 +14,8 @@ scheduling and a terminal multiplexer.
 - **[[Linux ABI Plan]]** — run prebuilt `x86_64-unknown-linux-musl` static
   binaries (including Rust `std`) by implementing the Linux x86_64 ABI.
 - **[[Linux ABI Compatibility]]** — the conformance test bench and the
-  live compatibility matrix used to track progress.
+  live compatibility matrix used to track progress
+  ([[Linux ABI Matrix]], [[Linux ABI Coverage]]).
 - **[[Rust std on LazyOS]]** — what it takes to run Rust's `std` (context for
   the Linux-ABI route vs. a native `std` port).
 - **[[Xui on LazyOS]]** — running an `xui` app in the tiny-skia software canvas
