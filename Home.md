@@ -21,6 +21,12 @@ scheduling and a terminal multiplexer.
 - **[[Xui on LazyOS]]** — running an `xui` app in the tiny-skia software canvas
   renderer inside a LazyOS window.
 - **[[Dyon on LazyOS]]** — feasibility of a Dyon-based interpreter.
+- **[[Platform Plan]]** — the master roadmap: a Messenger-native, multiuser
+  LazyOS with a GUI, desktop shell, networking, and friendly/transparent/secure
+  design.
+- **[[Messenger]]** — the system fabric: kernel-mediated RPC and pub/sub
+  specification (handles, parcels, topics, IDL, introspection).
+- **[[Security Model]]** — identity, permissions, sandboxing, secrets, and audit.
 
 ## Make targets
 
@@ -40,6 +46,9 @@ python tools/screenshot/pngstats.py shots/*.png --min-nonblack 0.01
 | FAT12/16 filesystem | ✅ (read-only) |
 | Ring-3 ELF programs + syscalls | ✅ (`int 0x80`) |
 | Preemptive multitasking + multiplexer | ✅ |
-| Linux ABI compatibility | 🚧 planned — see [[Linux ABI Plan]] |
-| Rust `std` | 🚧 depends on Linux ABI |
+| Linux ABI compatibility | ✅ shim: `hello`/`alloc`/`hashmap`/`file`/`time`/`thread` fixtures pass — see [[Linux ABI Plan]] |
+| Rust `std` (static musl) | ✅ runs via the Linux ABI shim |
+| Threads, `fork`/`execve`/`wait4` | ✅ |
+| BusyBox `sh` shell | ✅ interactive (`echo`, `pwd`, `ls`, `cat`) |
 | `xui` canvas apps | 🚧 see [[Xui on LazyOS]] |
+| Messenger fabric, GUI, multiuser | 🚧 see [[Platform Plan]] |
