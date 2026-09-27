@@ -15,7 +15,7 @@ Syscalls exercised: **24** | implemented: **24** | unimplemented: **0**
 | 5 | fstat | 1 |
 | 7 | poll | 6 |
 | 9 | mmap | 6 |
-| 10 | mprotect | 1 |
+| 10 | mprotect | 6 |
 | 11 | munmap | 6 |
 | 12 | brk | 6 |
 | 13 | rt_sigaction | 6 |
