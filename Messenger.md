@@ -1,4 +1,4 @@
-﻿# Messenger â€” LazyOS RPC and pub/sub fabric
+﻿# "Messenger"  LazyOS RPC and pub/sub fabric
 
 Messenger is the LazyOS system fabric: **every** inter-process communication that
 is not a minimal memory/thread syscall goes through it. It provides a synchronous
