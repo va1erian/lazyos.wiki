@@ -1,1 +1,44 @@
-Welcome to the lazyos wiki!
+# LazyOS
+
+A small, single-address-space-per-task, preemptive x86_64 OS written in Rust:
+bitmap-font console, `alloc`, a FAT12/16 filesystem, PS/2 keyboard + mouse,
+tiny-skia graphics, **ring-3 programs with `int 0x80` syscalls**, preemptive
+scheduling and a terminal multiplexer.
+
+- Repository: https://github.com/va1erian/lazyos
+- Run it: `python tools/run_demo.py` (two windows; `Tab` switches focus)
+- CI: headless QEMU screenshots are published to the `screenshots` branch
+
+## Plans & design notes
+
+- **[[Linux ABI Plan]]** — run prebuilt `x86_64-unknown-linux-musl` static
+  binaries (including Rust `std`) by implementing the Linux x86_64 ABI.
+- **[[Linux ABI Compatibility]]** — the conformance test bench and the
+  live compatibility matrix used to track progress.
+- **[[Rust std on LazyOS]]** — what it takes to run Rust's `std` (context for
+  the Linux-ABI route vs. a native `std` port).
+- **[[Xui on LazyOS]]** — running an `xui` app in the tiny-skia software canvas
+  renderer inside a LazyOS window.
+- **[[Dyon on LazyOS]]** — feasibility of a Dyon-based interpreter.
+
+## Make targets
+
+```bash
+python tools/run_demo.py                      # boot the demo
+python tools/screenshot/qemu_shot.py --out shots --at 10,14,18 --image target/lazyos.img
+python tools/screenshot/pngstats.py shots/*.png --min-nonblack 0.01
+```
+
+## Status at a glance
+
+| Area | State |
+|---|---|
+| Boot / framebuffer console | ✅ |
+| `alloc`, heap | ✅ |
+| Interrupts, timer, PS/2 keyboard + mouse | ✅ |
+| FAT12/16 filesystem | ✅ (read-only) |
+| Ring-3 ELF programs + syscalls | ✅ (`int 0x80`) |
+| Preemptive multitasking + multiplexer | ✅ |
+| Linux ABI compatibility | 🚧 planned — see [[Linux ABI Plan]] |
+| Rust `std` | 🚧 depends on Linux ABI |
+| `xui` canvas apps | 🚧 see [[Xui on LazyOS]] |
