@@ -1,56 +1,166 @@
-﻿# LazyOS Platform Plan â€” a Messenger-native multiuser OS
+<html>
+<body>
+<!--StartFragment--><html><head></head><body><h1>LazyOS Platform Plan — a Messenger-native personal OS</h1>
+<p><strong>One line:</strong> LazyOS is a small x86_64 kernel whose system fabric is <strong>Messenger</strong> —
+a kernel-mediated, capability-based RPC and pub/sub layer — on top of which
+per-session services, a GPU-less windowed GUI (XUI on tiny-skia), a classic
+desktop shell, and local/LAN networking are built, with <strong>friendliness,
+transparency, and capability-based security</strong> as first-class properties.</p>
+<p>This document is the master plan. The fabric is specified separately in
+<a href="https://github.com/va1erian/lazyos/wiki/Messenger"><code>messenger.md</code></a>; the trust
+and permission rules in
+<a href="https://github.com/va1erian/lazyos/wiki/Security-Model"><code>security-model.md</code></a>.
+Existing focused plans remain valid:
+<a href="https://github.com/va1erian/lazyos/wiki/Linux-ABI-Plan"><code>linux-abi-plan.md</code></a>,
+<a href="https://github.com/va1erian/lazyos/wiki/Rust-std-on-LazyOS"><code>rust-std.md</code></a>,
+<a href="https://github.com/va1erian/lazyos/wiki/Xui-on-LazyOS"><code>xui-plan.md</code></a>,
+<a href="https://github.com/va1erian/lazyos/wiki/Dyon-on-LazyOS"><code>dyon-feasibility.md</code></a>.</p>
+<blockquote>
+<p><strong>Scope note (this revision):</strong> LazyOS targets <strong>personal use and play in a
+VM, not production, not adversarial security, not concurrent real users.</strong>
+The architecture keeps its interesting properties — capabilities, a single
+unified IPC fabric, honest observability — but drops the rigor that only
+matters at server/production scale (hardening, quotas, red-teaming, crash
+forensics, SMP). Cut ideas are not abandoned; they're parked in
+<a href="https://claude.ai/chat/0edb44d6-d098-41e9-972f-c6a294a17988#8-phase-2--parked-ideas">§8 Phase 2 ideas</a> so the door stays open without
+bloating the plan that actually needs to ship. History of the original,
+production-scoped plan is preserved in this page's revision history.</p>
+</blockquote>
+<hr>
+<h2>1. Principles</h2>
+<ol>
+<li><strong>Capability-first.</strong> No ambient authority. Code can only reach a resource if
+it holds a handle for it (a file, a service object, a topic, a device).</li>
+<li><strong>Async-native, sync as sugar.</strong> One execution model underneath (queues,
+transactions, topics); a blocking <code>call()</code> is a convenience wrapper.</li>
+<li><strong>Observable by construction.</strong> Every service exposes introspection, metrics,
+and health <em>through Messenger itself</em>; there is no "private" side channel.
+This is cheap to keep and it's your debugger — don't cut it.</li>
+<li><strong>Friendly failures.</strong> Errors carry a code, a human explanation, a hint, and a
+docs link. The OS explains <em>why</em> something was denied and <em>how</em> to proceed.</li>
+<li><strong>Small kernel, rich services.</strong> Keep kernel policy minimal (mechanism), put
+policy in userspace services.</li>
+<li><strong>Session-aware, not adversarial-multiuser.</strong> Every object has an owner and
+every session has a UID/GID — this keeps the capability model coherent and
+costs little — but LazyOS assumes one trusted operator, not concurrent
+mutually-distrusting users.</li>
+</ol>
+<p><em>(Dropped as explicit principles vs. the original plan: "secure by default"
+sandboxing rigor and "server-grade reliability" — see §8.)</em></p>
+<hr>
+<h2>2. Where we are today (honest baseline)</h2>
 
-**One line:** LazyOS is a small x86_64 kernel whose system fabric is
-**Messenger** â€” a kernel-mediated, capability-based RPC and pub/sub layer â€” on
-top of which multiuser services, a GPU-less windowed GUI (XUI on tiny-skia), a
-classic desktop shell, and local-first networking are built, with
-**friendliness, transparency, and security** as first-class properties.
+Area | Today | Gap to target
+-- | -- | --
+CPU/arch | x86_64, single CPU, no SMP | (target is single-CPU — see §8 for SMP)
+Tasks | RR scheduler, 16 slots, kernel stacks, clone/fork/execve/wait4 | priorities, real wait queues, basic signals, process groups
+Memory | bump frame allocator (no free), eager mapping, COW fork without refcounts | frame reclaim, refcounts, VMA list, demand paging, page cache
+IPC | none beyond futex and clone | Messenger core (handles, parcels, sync + pub/sub)
+FS | read-only FAT12/16, root-only, whole-file-at-open | writable FS (ext2, no journal), VFS, permissions, dirs/symlinks, page cache
+Users | none (all tasks are root) | single trusted account + session, ownership model, basic login
+GUI | kernel mux, 2 fixed windows, tiny-skia-like raster in kernel | userspace compositor, surfaces/shared buffers, XUI toolkit, multi-window
+Shell | native sh + BusyBox on the Linux shim | graphical shell, 3 core apps, clipboard, drag&drop
+Unix/ABI | Linux syscall shim (busybox sh works) | sockets/pipes/signals completion, keep as compatibility layer
+Net | none | loopback, virtio-net, IPv4/UDP/TCP, DNS (LAN only — no TLS/federation)
+Observability | serial logs, ABI matrix/coverage | introspection, metrics, tracing, health, event log
+Security | none | capability handles + default profiles, friendly denials (no red-team suite)
+
+
+<hr>
+<h2>10. Success metrics (personal-use bar)</h2>
+<p><strong>Usable:</strong> a headless image boots, starts services, logs in on the console,
+runs a long-lived daemon, serves a TCP echo on the LAN, and survives a service
+crash with automatic restart — introspectable via <code>lazyosctl</code>/<code>messengerctl</code>.</p>
+<p><strong>Desktop-usable:</strong> you log in graphically, run Files/Editor/Terminal side by
+side, copy between them, and drag a file from the shell into the editor — on
+software rendering, at interactive latency, in a VM you actually enjoy
+booting.</p>
+<p><strong>Fabric health:</strong> every Messenger call is attributable (who called what,
+when, allowed/denied), and the interface surface is enumerable.</p>
+<hr>
+<h2>11. Immediate next steps (first PRs) — unchanged</h2>
+<ol>
+<li><strong>Plan adopted:</strong> milestone <strong>LazyOS Platform</strong>, epic <strong>#52</strong>, stage <strong>S0
+#53</strong> (tasks #54–#62), stage <strong>S1 #63</strong> (tasks #64–#70).</li>
+<li><strong>S1 spike (thin vertical slice):</strong> <code>msg_call</code> echo between two user tasks —
+handles (#64), parcels (#65), transactions (#66), syscalls + bootstrap +
+<code>libmessenger</code> echo (#69). Proves the kernel surface on the existing ABI.</li>
+<li><strong>S0 groundwork in parallel:</strong> refcounted frames + free (<strong>#54</strong>) unblocks
+COW correctness. Soak/unit-test harness is <strong>#62</strong>.</li>
+<li><strong>Keep the Linux ABI bench green</strong> as the regression gate for every stage.</li>
+</ol>
+<hr>
+<p><em>See also:</em> <a href="https://github.com/va1erian/lazyos/wiki/Messenger">Messenger specification</a> · <a href="https://github.com/va1erian/lazyos/wiki/Security-Model">Security model</a> · <a href="https://github.com/va1erian/lazyos/wiki/Linux-ABI-Plan">Linux ABI plan</a> · <a href="https://github.com/va1erian/lazyos/wiki/Xui-on-LazyOS">Xui plan</a></p></body></html><!--EndFragment-->
+</body>
+</html># LazyOS Platform Plan — a Messenger-native personal OS
+
+**One line:** LazyOS is a small x86_64 kernel whose system fabric is **Messenger** —
+a kernel-mediated, capability-based RPC and pub/sub layer — on top of which
+per-session services, a GPU-less windowed GUI (XUI on tiny-skia), a classic
+desktop shell, and local/LAN networking are built, with **friendliness,
+transparency, and capability-based security** as first-class properties.
 
 This document is the master plan. The fabric is specified separately in
-[`messenger.md`](Messenger); the trust and permission rules in
-[`security-model.md`](Security-Model). Existing focused plans remain valid:
-[`linux-abi-plan.md`](Linux-ABI-Plan), [`rust-std.md`](Rust-std-on-LazyOS),
-[`xui-plan.md`](Xui-on-LazyOS), [`dyon-feasibility.md`](Dyon-on-LazyOS).
+[`[messenger.md](https://github.com/va1erian/lazyos/wiki/Messenger)`](https://github.com/va1erian/lazyos/wiki/Messenger); the trust
+and permission rules in
+[`[security-model.md](https://github.com/va1erian/lazyos/wiki/Security-Model)`](https://github.com/va1erian/lazyos/wiki/Security-Model).
+Existing focused plans remain valid:
+[`[linux-abi-plan.md](https://github.com/va1erian/lazyos/wiki/Linux-ABI-Plan)`](https://github.com/va1erian/lazyos/wiki/Linux-ABI-Plan),
+[`[rust-std.md](https://github.com/va1erian/lazyos/wiki/Rust-std-on-LazyOS)`](https://github.com/va1erian/lazyos/wiki/Rust-std-on-LazyOS),
+[`[xui-plan.md](https://github.com/va1erian/lazyos/wiki/Xui-on-LazyOS)`](https://github.com/va1erian/lazyos/wiki/Xui-on-LazyOS),
+[`[dyon-feasibility.md](https://github.com/va1erian/lazyos/wiki/Dyon-on-LazyOS)`](https://github.com/va1erian/lazyos/wiki/Dyon-on-LazyOS).
+
+> **Scope note (this revision):** LazyOS targets **personal use and play in a
+> VM, not production, not adversarial security, not concurrent real users.**
+> The architecture keeps its interesting properties — capabilities, a single
+> unified IPC fabric, honest observability — but drops the rigor that only
+> matters at server/production scale (hardening, quotas, red-teaming, crash
+> forensics, SMP). Cut ideas are not abandoned; they're parked in
+> [[§8 Phase 2 ideas](https://claude.ai/chat/0edb44d6-d098-41e9-972f-c6a294a17988#8-phase-2--parked-ideas)](#8-phase-2--parked-ideas) so the door stays open without
+> bloating the plan that actually needs to ship. History of the original,
+> production-scoped plan is preserved in this page's revision history.
 
 ---
 
 ## 1. Principles
 
 1. **Capability-first.** No ambient authority. Code can only reach a resource if
-   it holds a handle for it (a file, a service object, a topic, a device).
+it holds a handle for it (a file, a service object, a topic, a device).
 2. **Async-native, sync as sugar.** One execution model underneath (queues,
-   transactions, topics); a blocking `call()` is a convenience wrapper.
+transactions, topics); a blocking `call()` is a convenience wrapper.
 3. **Observable by construction.** Every service exposes introspection, metrics,
-   and health *through Messenger itself*; there is no "private" side channel.
-4. **Secure by default.** Default-deny sandbox profiles, kernel-stamped identity,
-   audited mediation, secrets never in the kernel.
-5. **Friendly failures.** Errors carry a code, a human explanation, a hint, and a
-   docs link. The OS explains *why* something was denied and *how* to proceed.
-6. **Small kernel, rich services.** Keep kernel policy minimal (mechanism), put
-   policy in userspace services that can be upgraded and introspected.
-7. **Multiuser from the ground up.** Every object has an owner; every session is
-   a user session; services can be per-user or system-wide.
-8. **Server-grade reliability.** Supervision, restart, quotas, logging, crash
-   dumps, and clean shutdown are product features, not afterthoughts.
+and health *through Messenger itself*; there is no "private" side channel.
+This is cheap to keep and it's your debugger — don't cut it.
+4. **Friendly failures.** Errors carry a code, a human explanation, a hint, and a
+docs link. The OS explains *why* something was denied and *how* to proceed.
+5. **Small kernel, rich services.** Keep kernel policy minimal (mechanism), put
+policy in userspace services.
+6. **Session-aware, not adversarial-multiuser.** Every object has an owner and
+every session has a UID/GID — this keeps the capability model coherent and
+costs little — but LazyOS assumes one trusted operator, not concurrent
+mutually-distrusting users.
+
+*(Dropped as explicit principles vs. the original plan: "secure by default"
+sandboxing rigor and "server-grade reliability" — see §8.)*
 
 ---
 
 ## 2. Where we are today (honest baseline)
 
-| Area | Today | Gap to target |
-|---|---|---|
-| CPU/arch | x86_64, single CPU, no SMP | SMP, per-CPU scheduling |
-| Tasks | RR scheduler, 16 slots, kernel stacks, `clone`/`fork`/`execve`/`wait4` | priorities, real wait queues, signals, process groups/trees |
-| Memory | bump frame allocator (no free), eager mapping, COW fork without refcounts | frame reclaim, refcounts, VMA list, demand paging, page cache, quotas |
-| IPC | none beyond `futex` and `clone` | Messenger core (handles, parcels, sync + pub/sub) |
-| FS | read-only FAT12/16, root-only, whole-file-at-open | writable FS (ext2), VFS, permissions, dirs/symlinks, page cache |
-| Users | none (all tasks are root) | accounts, login, sessions, permissions, audit |
-| GUI | kernel mux, 2 fixed windows, tiny-skia-like raster in kernel | userspace compositor, surfaces/shared buffers, XUI toolkit, multi-window |
-| Shell | native `sh` + BusyBox on the Linux shim | graphical shell, apps, clipboard, drag&drop |
-| Unix/ABI | Linux syscall shim (busybox `sh` works) | sockets/pipes/signals completion, keep as compatibility layer |
-| Net | none | loopback, virtio-net, IPv4/UDP/TCP, DNS |
-| Observability | serial logs, ABI matrix/coverage | introspection, metrics, tracing, health, event log |
-| Security | none | capabilities, sandbox, audit, secrets service |
+| Area          | Today                                                                     | Gap to target                                                            |
+| ------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| CPU/arch      | x86\_64, single CPU, no SMP                                               | (target is single-CPU — see §8 for SMP)                                  |
+| Tasks         | RR scheduler, 16 slots, kernel stacks, `clone`/`fork`/`execve`/`wait4`    | priorities, real wait queues, basic signals, process groups               |
+| Memory        | bump frame allocator (no free), eager mapping, COW fork without refcounts | frame reclaim, refcounts, VMA list, demand paging, page cache            |
+| IPC           | none beyond `futex` and `clone`                                           | Messenger core (handles, parcels, sync + pub/sub)                        |
+| FS            | read-only FAT12/16, root-only, whole-file-at-open                         | writable FS (ext2, no journal), VFS, permissions, dirs/symlinks, page cache |
+| Users         | none (all tasks are root)                                                 | single trusted account + session, ownership model, basic login            |
+| GUI           | kernel mux, 2 fixed windows, tiny-skia-like raster in kernel              | userspace compositor, surfaces/shared buffers, XUI toolkit, multi-window |
+| Shell         | native `sh` + BusyBox on the Linux shim                                   | graphical shell, 3 core apps, clipboard, drag&drop                       |
+| Unix/ABI      | Linux syscall shim (busybox `sh` works)                                   | sockets/pipes/signals completion, keep as compatibility layer            |
+| Net           | none                                                                      | loopback, virtio-net, IPv4/UDP/TCP, DNS (LAN only — no TLS/federation)   |
+| Observability | serial logs, ABI matrix/coverage                                          | introspection, metrics, tracing, health, event log                       |
+| Security      | none                                                                      | capability handles + default profiles, friendly denials (no red-team suite) |
 
 The Linux ABI work (matrix 6/6 + BusyBox `sh`) is the **compatibility bridge**:
 prebuilt binaries run, while Messenger becomes the *native* architecture.
@@ -61,24 +171,23 @@ prebuilt binaries run, while Messenger becomes the *native* architecture.
 
 ```
 +----------------------------------------------------------------------+
-|  Shell & apps:  LazyShell, Files, Editor, Terminal, Paint, Settings, |
-|                 TaskMgr, Help, Package installer                     |
+|  Shell & apps:  LazyShell, Files, Editor, Terminal                    |
 +----------------------------------------------------------------------+
 |  Toolkits:  XUI (retained widgets)  |  tiny-skia (software canvas)   |
 |             libmessenger (sync + async), lazyos-std helper crates    |
 +----------------------------------------------------------------------+
 |  System services (userspace, over Messenger):                        |
 |   init/supervisor   messengerd (registry+pubsub+policy)   accounts   |
-|   logind (sessions) auditd   healthd   keyd (secrets/crypto)         |
-|   netd (socket API, DNS, TCP)   xuid (compositor/session)   fsd/VFS  |
+|   logind (sessions)   logd/healthd   netd (socket API, DNS, TCP)     |
+|   xuid (compositor/session)   fsd/VFS                                 |
 +----------------------------------------------------------------------+
 |  Kernel (small, mechanism only):                                     |
-|   mm (VMA, refcounts, demand paging)   sched (priorities, SMP)       |
+|   mm (VMA, refcounts, demand paging)   sched (priorities, single-CPU)|
 |   Messenger core (handles, channels, parcels, topics, creds, ACL     |
 |     hooks, deadlines, shared buffers)                                |
 |   VFS core (mounts, inode cache, perm checks)   net core (loopback)  |
-|   drivers: ATA/AHCI, virtio (blk/net/gpu-ish), PS/2, serial, PIT/TSC |
-|   audit ring, syscall gate + per-process policy table, credentials   |
+|   drivers: ATA/AHCI, virtio (blk/net), PS/2, serial, PIT/TSC          |
+|   audit ring, syscall gate + per-process default profile, credentials|
 +----------------------------------------------------------------------+
 |  Hardware                                                            |
 +----------------------------------------------------------------------+
@@ -87,10 +196,10 @@ prebuilt binaries run, while Messenger becomes the *native* architecture.
 Two ABI surfaces coexist:
 
 - **Native ABI (preferred):** Messenger + a small syscall set (memory, threads,
-  device grants, timers). The GUI, shell, and all new apps use this.
+device grants, timers). The GUI, shell, and all new apps use this.
 - **Compatibility ABI:** the Linux `syscall` shim, kept for running existing
-  static binaries (`busybox`, Rust `std` programs). It is a *guest* environment:
-  its syscalls can be policy-filtered like everything else.
+static binaries (`busybox`, Rust `std` programs). It is a *guest* environment;
+its syscalls are still gated by a default capability profile.
 
 ---
 
@@ -98,238 +207,239 @@ Two ABI surfaces coexist:
 
 ### 4.1 Messenger (the fabric)
 
-Full spec in [`messenger.md`](Messenger). Summary:
+Full spec in [`[messenger.md](https://github.com/va1erian/lazyos/wiki/Messenger)`](https://github.com/va1erian/lazyos/wiki/Messenger). Summary:
 
 - **Objects & interfaces.** A service publishes typed objects; an interface is a
-  versioned set of methods identified by a hash of its reverse-DNS name.
+versioned set of methods identified by a hash of its reverse-DNS name.
 - **Handles.** Unforgeable, transferable references with rights (`CALL`,
-  `DUPLICATE`, `TRANSFER`, `MONITOR`). Holding a handle is the capability.
+`DUPLICATE`, `TRANSFER`, `MONITOR`). Holding a handle *is* the capability —
+this is where security lives, not in a bolt-on policy layer, so it isn't cut.
 - **Sync path.** `call(handle, method, parcel) -> reply` as a transaction with a
-  deadline; nested calls and reentrancy defined; cancellation supported.
+deadline; nested calls and reentrancy defined; cancellation supported.
 - **Async path.** One-way calls plus **topics**: hierarchical names, wildcards,
-  QoS (latest / buffered N / drop-oldest / reliable-with-ack), retained values,
-  filters. This is the pub/sub half.
-- **Kernel stamps identity** (pid/tid/uid/gid/session/label) on every message and
-  enforces ACLs; a userspace daemon (`messengerd`) owns naming, fanout, policy
-  hot-reload, and introspection.
+QoS (latest / buffered N / drop-oldest / reliable-with-ack), retained values,
+filters.
+- **Kernel stamps identity** (pid/tid/uid/gid/session) on every message and
+enforces ACLs; `messengerd` owns naming, fanout, and introspection.
 - **Observability built in:** `ListServices`, `GetInterface`, `ListSubscribers`,
-  `Stats`, transaction tracing, health heartbeats.
+`Stats`, transaction tracing, health heartbeats.
+- *Trimmed vs. original:* fuzzing/validation rigor on the parcel parser is a
+best-effort CI job, not a hard release gate; see §8.
 
 ### 4.2 Kernel foundations
 
 - **Memory:** refcounted frames, free lists, per-process VMA list, demand-zero
-  and file-backed paging, page cache, COW with refcounts, OOM policy, quotas.
-- **Scheduler:** priorities + fair share (MLFQ or weighted round-robin), per-CPU
-  run queues on SMP, wake-on-message (a blocked-on-Messenger task wakes without
-  spinning), timer wheel.
-- **Processes:** process tree, process groups, sessions, POSIX-ish signals with
-  handlers (needed for Linux ABI and for Ctrl-C in the desktop), general wait
-  queues.
+and file-backed paging, page cache, COW with refcounts.
+- **Scheduler:** priorities + fair share, single run queue (no SMP — §8),
+wake-on-message, timer wheel.
+- **Processes:** process tree, process groups, basic POSIX-ish signals (needed
+for Linux ABI and Ctrl-C), general wait queues.
 - **Driver model:** device enumeration (ACPI/PCI), IPC to userspace drivers,
-  DMA-safe shared buffers, interrupt â†’ event delivery through Messenger.
-- **SMP:** AP bring-up, spinlocks per subsystem, IPIs; designed now, enabled
-  later.
+DMA-safe shared buffers, interrupt → event delivery through Messenger.
 
-### 4.3 Users, sessions, services
+*Trimmed vs. original: OOM policy and per-resource quotas dropped — a single
+trusted session doesn't need to be protected from itself. SMP moved to §8.*
 
-- **Accounts service:** users, groups, home directories, password verifiers
-  (Argon2 via `keyd`), policies. Kernel only knows numeric UID/GID in credentials.
-- **Sessions:** `logind` creates a session per login (console now, remote later),
-  owns the session bus namespace and default service ACLs; the compositor and
-  desktop shell run inside a session.
-- **Supervision:** `init` starts system services, restarts crashes with backoff,
-  tracks dependencies, exposes status/health; socket/service activation
-  (start-on-first-call) via `messengerd`.
-- **Service accounts:** least-privilege UIDs for daemons; no root by default.
+### 4.3 Sessions & services
+
+- **Accounts:** a single trusted account is enough; ownership (UID/GID) is
+still modeled so the capability system stays coherent, but there's no
+multi-account login flow, password hashing service, or elevation daemon to
+build yet.
+- **Sessions:** `logind` creates one console session; owns the session bus
+namespace and default service ACLs; the compositor and desktop shell run
+inside it.
+- **Supervision:** `init` starts system services, restarts crashes with
+backoff, tracks dependencies; socket/service activation via `messengerd`.
+
+*Trimmed vs. original: Argon2/`keyd` credential verification, per-user quotas,
+and a dedicated elevation service are dropped — see §8.*
 
 ### 4.4 Storage
 
 - **VFS core:** mounts, inodes, dentry cache, permissions, symlinks, `statfs`.
-- **First writable FS:** ext2 (well-specified, simple, proven) read/write, then a
-  journal/ordered mode by wrapping writes; later evaluate a log-structured native
-  FS with snapshots.
-- **Persistent device:** virtio-blk and AHCI/NVMe drivers; the boot FAT stays as
-  the recovery/EFI volume.
-- **Home directories and service state** live on the writable volume; the FAT
-  volume remains read-only for shipped artifacts.
+- **First writable FS:** ext2 read/write, no journal. If a test image gets
+corrupted, `mkfs` and move on — there's no data anyone depends on.
+- **Persistent device:** virtio-blk driver; the boot FAT stays as the
+recovery/EFI volume.
+
+*Trimmed vs. original: journaling/ordered-mode and a future log-structured
+native FS with snapshots are dropped — see §8.*
 
 ### 4.5 GUI stack
 
-- **Userspace compositor (`xuid`)** owns the framebuffer (granted by the kernel
-  as a device capability), composites surfaces, decorates windows, routes input,
-  and implements the display protocol over Messenger.
+- **Userspace compositor (`xuid`)** owns the framebuffer (granted as a device
+capability), composites surfaces, decorates windows, routes input, implements
+the display protocol over Messenger.
 - **Surfaces & zero-copy:** apps render into shared buffers negotiated through
-  Messenger; the compositor reads them without copying. Damage regions + fences
-  keep software rendering fast at 1080p.
-- **XUI userspace toolkit:** the existing xui plan, moved out of the kernel:
-  `tiny-skia` painter core + widget tree + theming; a LazyOS backend presents via
-  the compositor protocol (no winit/GL).
-- **Inter-app interaction:** all implemented as Messenger services/protocols:
-  - **Clipboard service:** selection ownership, MIME-typed data offers, lazy
-    transfer (like X11/Wayland data sources), history policy, per-session scope.
-  - **Drag & drop:** compositor-mediated drag protocol; source offers typed data,
-    target accepts; permission prompts for cross-app transfers.
-  - **Shell integration:** MIME database + "open with" registry; file manager and
-    terminal publish typed selections; global actions ("Open in Editor") are
-    registered topics/verbs, discoverable and observable.
-- **Multi-session:** one compositor per session; local console sessions first;
-  remote display later via the same protocol over the network transport.
+Messenger; damage regions keep software rendering fast enough at 1080p for a
+single session.
+- **XUI userspace toolkit:** `tiny-skia` painter core + widget tree + theming;
+a LazyOS backend presents via the compositor protocol.
+- **Inter-app interaction, still as Messenger services:**
+  * **Clipboard:** selection ownership, MIME-typed data offers, lazy transfer.
+  * **Drag & drop:** compositor-mediated protocol, source offers/target accepts.
+  * **Shell integration:** MIME database + "open with" registry.
+- One compositor, one session — remote/multi-session display is parked (§8).
 
-### 4.6 Desktop shell & apps (classic experience)
+### 4.6 Desktop shell & apps (classic experience, trimmed)
 
-- **LazyShell:** desktop, icons, taskbar (start button, task list, clock, tray),
-  start menu, run dialog, window controls, Alt-Tab, context menus, keyboard
-  navigation, theming with a **Win95 theme** as the flagship look.
-- **Core apps:** File Manager, Text Editor, Terminal (native shell + BusyBox),
-  Paint (tiny-skia), Calculator, Settings/Control Panel, Task Manager
-  (processes, CPU/memory, Messenger traffic, service health), Help viewer,
-  Package/Install manager for signed bundles.
-- **Shell scripts:** `sh` continues to work (native and BusyBox); a `lazyosctl`
-  CLI exposes the same introspection as the GUI.
+- **LazyShell:** desktop, icons, taskbar, start menu, run dialog, window
+controls, Alt-Tab, context menus, **Win95 theme** as the flagship look.
+- **Core apps (v1 — ship with exactly these three):** File Manager, Text
+Editor, Terminal (native shell + BusyBox).
+- **Shell scripts:** `sh` continues to work; `lazyosctl` exposes the same
+introspection as the GUI.
 
-### 4.7 Networking (local-first)
+*Trimmed vs. original: Paint, Calculator, Settings/Control Panel, Task
+Manager, Help viewer, and a package installer are all real but non-load-
+bearing — parked as stretch goals once the platform is fun to use (§8).*
 
-- **Stage 1 â€” local:** loopback device + an in-kernel socket core; local
-  `AF_UNIX`-equivalent is *Messenger itself*, so local IPC never needs sockets.
-- **Stage 2 â€” LAN:** virtio-net, Ethernet/ARP/IPv4/ICMP/UDP/TCP, DHCP client, DNS
-  resolver service (`netd`), firewall hooks per sandbox profile.
-- **Stage 3 â€” services:** HTTP/SSH-like daemons as supervised services; TLS
-  terminated via `keyd` so private keys never leave the secrets service.
-- **Stage 4 â€” Messenger over network:** authenticated framing of partitions
-  (mTLS or keyd-issued tokens) to federate pub/sub across hosts; the same
-  introspection and policy model applies remotely.
+### 4.7 Networking (local + LAN only)
 
-### 4.8 Security (summary; see [`security-model.md`](Security-Model))
+- **Stage 1 — local:** loopback + in-kernel socket core; local IPC never
+needs sockets because Messenger *is* the local transport.
+- **Stage 2 — LAN:** virtio-net, Ethernet/ARP/IPv4/ICMP/UDP/TCP, DHCP client,
+DNS resolver (`netd`). Good enough to `ping` and run a TCP echo service on
+your home network.
 
-Identity in credentials, UNIX permissions on VFS, capability rights on handles,
-**default-deny sandbox profiles** per app (allowed syscalls, Messenger
-interfaces, topics, filesystem scopes, network), per-call policy checks at the
-kernel Messenger boundary, audit ring + `auditd`, secrets in `keyd`, signed
-service bundles, and friendly denials that explain themselves.
+*Trimmed vs. original: TLS-terminated HTTP/SSH-like daemons and Messenger-
+federation-over-network are a second IPC-hardening project wearing a network
+hat — parked (§8), not needed for personal/play use.*
+
+### 4.8 Security (summary — keep the shape, drop the adversarial rigor)
+
+Identity in credentials, UNIX-style permissions on VFS, capability rights on
+handles, a **hardcoded default profile per process type** (not a full policy
+language/compiler), per-call checks at the kernel Messenger boundary, an
+event log, and friendly denials that explain themselves. This is nearly free
+once the capability model exists — it isn't a bolt-on, it's Messenger working
+as designed.
+
+*Trimmed vs. original: full sandbox policy language, signed bundles/install
+consent, and a red-team CI suite are production/adversarial concerns —
+parked (§8). You're not defending against malware; you're running your own
+code.*
 
 ### 4.9 Transparency & developer experience
 
 - `lazyosctl`: system state, services, mounts, sessions, health.
-- `messengerctl`: list services/topics/methods, live stats, trace a call, tail a
-  topic, inspect policy decisions.
-- **Event log** (`logd`): structured records (boot, services, denials, logins),
-  queryable and hash-chained.
-- **Task Manager** surfaces the same data graphically.
-- `explain <error>` / `doctor`: diagnostics with fixes.
-- Docs are generated from IDL, so the published API surface cannot drift.
+- `messengerctl`: list services/topics/methods, live stats, trace a call, tail
+a topic, inspect policy decisions.
+- **Event log** (`logd`): structured records (boot, services, denials,
+logins), queryable.
+- `explain <error>`: diagnostics with fixes.
+
+*Kept in full — this is high value-per-effort and it's what keeps a solo
+project debuggable instead of frustrating. Docs-generated-from-IDL and a
+`doctor` command are nice-to-haves, not blockers.*
 
 ---
 
 ## 5. Stages (roadmap)
 
-Each stage is independently valuable and ends with a demo + benchmark recorded in
-CI. Sizes are rough (S/M/L/XL).
+Each stage is independently valuable and ends with a demo recorded in CI.
+Sizes are rough (S/M/L/XL).
 
-### S0 â€” Kernel foundations (L)
-**Goal:** a base a server can be built on.
+### S0 — Kernel foundations (L)
+
+**Goal:** a base to build on.
 **Deliverables:** refcounted frames + free; VMA list; demand-zero paging; COW
-refcounts; generalized wait queues; process tree; signals (basic); priorities;
-slab allocator; kernel unit-test harness.
+refcounts; generalized wait queues; process tree; basic signals; priorities;
+kernel unit-test harness.
 **Acceptance:** a soak test allocates/frees millions of frames with bounded
 memory; `fork`/COW across many generations does not leak; `kill` terminates a
-process tree; scheduler priorities observable.
-**Depends on:** nothing. **Risk:** MM rework touching everything â€” land behind
-tests incrementally.
+process tree.
+**Depends on:** nothing.
 
-### S1 â€” Messenger core (XL)
-**Goal:** the sync + duplicate-the-handle kernel fabric.
+### S1 — Messenger core (XL)
+
+**Goal:** the sync + async kernel fabric, with capability enforcement built in
+from the start (this *is* the security model, not a later addition).
 **Deliverables:** handle table + rights; channels; parcels; transactions with
-deadlines; one-way; shared buffers; kernel credential stamping; ACL hook points;
-audit events; `messenger` syscall family; bootstrap channel from `init`.
-**Acceptance:** echo service ping-pong with <X us median latency; handle rights
-enforced; forged-credential attempt fails; parcel parser fuzzed in CI.
-**Depends on:** S0. **Risk:** kernel attack surface â€” see `messenger.md` section
-on validation.
+deadlines; one-way; shared buffers; kernel credential stamping; ACL hook
+points; `messenger` syscall family; bootstrap channel from `init`.
+**Acceptance:** echo service ping-pong at reasonable latency; handle rights
+enforced; forged-credential attempt fails; parcel parser has basic fuzz
+coverage (best-effort, not a blocking gate).
+**Depends on:** S0.
 
-### S2 â€” System services, registry, pub/sub (L)
+### S2 — System services, registry, pub/sub (L)
+
 **Goal:** usable fabric.
-**Deliverables:** `messengerd` (namespace, activation, policy reload, fanout,
-retained topics); `init` supervisor; `logd`; `healthd`; IDL compiler (`midlc`)
-with Rust codegen + docs; `libmessenger` (blocking + async/futures);
-`messengerctl`.
-**Acceptance:** services start on demand; pub/sub fanout with QoS; generated docs
-match interfaces; `messengerctl trace` shows a live transaction.
+**Deliverables:** `messengerd` (namespace, activation, fanout, retained
+topics); `init` supervisor; `logd`; IDL compiler (`midlc`) with Rust codegen;
+`libmessenger` (blocking + async); `messengerctl`.
+**Acceptance:** services start on demand; pub/sub fanout with QoS;
+`messengerctl trace` shows a live transaction.
 **Depends on:** S1.
 
-### S3 â€” Users, sessions, writable storage (XL)
-**Goal:** "real server" baseline.
-**Deliverables:** ext2 read/write + VFS + permissions; virtio-blk/AHCI; accounts
-(users/groups/home); `logind`; `keyd` (Argon2, crypto primitives); elevation
-service; per-user service namespaces; quotas (disk/CPU/mem/fds).
-**Acceptance:** create users, log in on the console, own files with modes, run a
-service as a service account, deny cross-user access, `df`/`du`/`quota` work.
-**Depends on:** S0â€“S2.
+### S3 — Session & writable storage (M, shrunk from XL)
 
-### S4 â€” GUI stack (L)
+**Goal:** a usable single-user "real" baseline.
+**Deliverables:** ext2 read/write + VFS + permissions; virtio-blk; a single
+trusted account + home directory; `logind`; ownership checks (deny
+cross-owner access as a sanity test, not a security boundary).
+**Acceptance:** log in on the console, own files with modes, `df`/`du` work.
+**Depends on:** S0–S2.
+
+*(Dropped from original S3: Argon2/`keyd`, per-user service namespaces,
+elevation service, quotas — see §8.)*
+
+### S4 — GUI stack (L)
+
 **Goal:** windows and inter-app interaction.
 **Deliverables:** device-granted framebuffer; `xuid` compositor + display
-protocol; shared-buffer surfaces; XUI userspace toolkit on tiny-skia; input
-routing; clipboard service; drag&drop; MIME/open-with registry.
-**Acceptance:** two XUI apps in real windows; copy/paste between them;
-drag a file from the shell onto the editor; 60 fps composite at 1080p for simple
+protocol; shared-buffer surfaces; XUI toolkit on tiny-skia; input routing;
+clipboard service; drag&drop; MIME/open-with registry.
+**Acceptance:** two XUI apps in real windows; copy/paste between them; drag a
+file from the shell onto the editor; smooth composite at 1080p for simple
 scenes (software).
 **Depends on:** S2 (IPC), S0 (shared memory).
 
-### S5 â€” Desktop shell & apps (L)
-**Goal:** the classic experience.
+### S5 — Desktop shell & 3 apps (M, shrunk from L)
+
+**Goal:** the classic experience, minimal app set.
 **Deliverables:** LazyShell (desktop/taskbar/start/menus/Win95 theme), Files,
-Editor, Terminal, Paint, Settings, Task Manager, Help; install manager for
-signed bundles; accessibility basics (keyboard nav, scaling).
-**Acceptance:** a user logs in and, using only the GUI, edits a file, copies it
-between apps, browses the filesystem, and inspects running services.
-**Depends on:** S3â€“S4.
+Editor, Terminal.
+**Acceptance:** a user logs in and, using only the GUI, edits a file, copies
+it between apps, and browses the filesystem.
+**Depends on:** S3–S4.
 
-### S6 â€” Networking (XL)
-**Goal:** local-first connectivity, then LAN.
+### S6 — Networking: local + LAN (L, shrunk from XL)
+
+**Goal:** local-first connectivity, then LAN. Stop here.
 **Deliverables:** socket core + loopback; virtio-net; IPv4/UDP/TCP; DHCP; DNS
-service; firewall per sandbox; HTTP/SSH-like daemons; TLS via `keyd`; remote
-Messenger transport.
-**Acceptance:** `ping` loopback/LAN; a TCP echo service reachable; TLS handshake
-with keys confined to `keyd`; pub/sub federated between two QEMU guests.
-**Depends on:** S2â€“S3.
+service.
+**Acceptance:** `ping` loopback/LAN; a TCP echo service reachable from another
+machine.
+**Depends on:** S2–S3.
 
-### S7 â€” Security hardening & sandboxing (L)
-**Goal:** turn on the model and prove it.
-**Deliverables:** policy language + compiler; app manifests + install consent;
-syscall allowlists; Messenger interface/topic policy; filesystem jails; signed
-bundles; audit viewer; red-team suite in CI.
-**Acceptance:** a malicious sample cannot read another user's files, cannot call
-ungranted interfaces, cannot open sockets; every denial is audited and explained.
-**Depends on:** S1â€“S6.
+### S7 — Release & polish (S, shrunk from M, merged security-in-S1)
 
-### S8 â€” SMP & performance (XL)
-**Goal:** scale and responsiveness.
-**Deliverables:** AP bring-up; per-CPU scheduling; fine-grained locks; profiling
-(TSC counters per subsystem); zero-copy everywhere; power management basics.
-**Acceptance:** linear speedup on N vCPUs for a parallel benchmark; interactive
-latency under load stays bounded.
-**Depends on:** S0â€“S6. **Risk:** high; keep single-CPU path correct first.
+**Goal:** something you'd actually boot for fun.
+**Deliverables:** structured boot log; a release image (raw/ISO); a basic CI
+matrix (boot, desktop smoke, ABI bench); `lazyosctl`/`messengerctl` polish.
+**Acceptance:** one-command boot of a release image; CI publishes artifacts
+and the compatibility matrix.
+**Depends on:** S0–S6.
 
-### S9 â€” Release engineering & observability (M)
-**Goal:** trustworthy releases.
-**Deliverables:** crash dumps + symbol service; structured boot log; release
-images (raw/ISO) with checksums; CI matrix (boot, desktop smoke, ABI bench,
-security suite, benchmarks); docs portal generated from IDL + design docs.
-**Acceptance:** one-command boot of a release image; CI publishes all artifacts
-and the compatibility matrix; `doctor` explains common failures.
+*(Dropped: crash-dump/symbol service, docs portal generated from IDL — nice
+later, not blocking. SMP, security hardening/red-team, TLS/federation, and
+the extra apps are Phase 2 — see §8, not numbered stages here.)*
 
 ---
 
 ## 6. Testing & CI strategy
 
-| Layer | Method |
-|---|---|
-| Kernel | unit tests (frame math, VMA, parcel codec), soak tests, fault injection |
-| Messenger | protocol conformance suite; fuzz the parcel parser; deadline/cancel tests; a mock network transport |
-| Syscalls | the existing Linux ABI bench (keep green); native ABI tests |
-| GUI | headless screenshot tests (existing pipeline) + scripted input sessions; golden images |
-| Security | policy unit tests + red-team samples; deny-path assertions in CI |
-| Perf | micro-benchmarks (IPC latency/throughput, fork, composite fps) with regression gates |
+| Layer     | Method                                                                 |
+| --------- | ------------------------------------------------------------------------ |
+| Kernel    | unit tests (frame math, VMA, parcel codec), soak tests                   |
+| Messenger | protocol conformance suite; basic parcel fuzzing; deadline/cancel tests  |
+| Syscalls  | the existing Linux ABI bench (keep green); native ABI tests              |
+| GUI       | headless screenshot tests + scripted input sessions; golden images       |
+| Security  | capability enforcement unit tests (no dedicated red-team suite for v1)   |
+| Perf      | micro-benchmarks (IPC latency/throughput, fork, composite fps), informal |
 
 All of it runs headless in QEMU today; the same `qemu_shot`/`qemu_session`
 tooling is reused for desktop sessions.
@@ -340,67 +450,89 @@ tooling is reused for desktop sessions.
 
 - **Native first:** new apps target Messenger + the native ABI.
 - **Linux ABI preserved:** the shim stays; it is the porting path for existing
-  binaries and the current `std` support. Sandbox policies apply to both ABIs.
-- **No dynamic linking initially** (static binaries), revisited later.
-- **Stable Messenger contract:** interfaces are versioned and append-only; the
-  IDL hash and generated docs are the compatibility reference.
+binaries and current `std` support.
+- **No dynamic linking** (static binaries).
+- **Stable-ish Messenger contract:** interfaces are versioned; the IDL hash and
+generated docs are the reference — kept informal rather than a hard append-
+only guarantee, since this isn't shipping to third parties yet.
 
 ---
 
-## 8. Non-goals (for now)
+## 8. Phase 2 / parked ideas
 
-- Dynamic linking / `ld.so`; full POSIX conformance.
-- GPU acceleration (software rendering first; a GPU service can come later).
-- Distributed consensus; network federation is best-effort initially.
-- Real-time guarantees (priority classes only).
-- Portability beyond x86_64.
-- Binary compatibility with Windows/macOS apps.
+Everything here is a real, interesting idea that got cut *for now* because it
+only pays off at a scale (production, multiuser, adversarial, distributed)
+this project isn't targeting. Nothing below is abandoned — it's just not
+blocking a fun, usable v1. Revisit any of these only if a specific personal
+itch shows up (e.g. wanting to test permission boundaries as a learning
+exercise, or actually running two machines).
+
+- **SMP & performance** (per-CPU scheduling, fine-grained locks, profiling,
+zero-copy everywhere). Single-CPU is fine for one user; this is a v2
+curiosity project, not a platform requirement.
+- **Full adversarial security hardening:** policy language + compiler, app
+manifests + install consent, signed bundles, red-team CI suite, audit
+viewer. Worth doing only if untrusted code or other people ever run on this
+box.
+- **Multiuser-for-real:** Argon2/`keyd` password verification, per-user
+service namespaces, disk/CPU/mem/fd quotas, an elevation service. Revisit if
+you want distinct logins/personas rather than one trusted session.
+- **Filesystem journaling / log-structured FS with snapshots.** Only matters
+if you'd be upset about losing a test image.
+- **Networking stage 3–4:** TLS-terminated HTTP/SSH-like daemons via `keyd`,
+and Messenger-over-network federation across hosts. A second hardening
+project wearing a network hat — fun someday, not needed to `ping` a friend's
+VM on the LAN.
+- **Extra apps:** Paint, Calculator, Settings/Control Panel, Task Manager
+(with live Messenger traffic graphs), Help viewer, a package/install
+manager for signed bundles. Add these once the 3-app v1 is actually
+pleasant to use daily.
+- **Crash dumps + symbol service, docs portal generated from IDL.** Useful
+polish, not a blocker for a personal project you already understand.
+- **Remote/multi-session display.** One compositor, one session is enough
+until there's a reason for more.
 
 ---
 
-## 9. Top risks
+## 9. Top risks (updated)
 
-| Risk | Impact | Mitigation |
-|---|---|---|
-| Scope explosion across 6 pillars | never ships | stage gates; each stage demoed in CI before the next |
-| Kernel IPC becomes the attack surface | security | minimal kernel policy, fuzzing, capability rights, audit; keep policy in userspace |
-| MM rework destabilizes the ABI work | regressions | keep the ABI bench as a hard CI gate throughout |
+| Risk                                   | Impact         | Mitigation                                                             |
+| --------------------------------------- | -------------- | ----------------------------------------------------------------------- |
+| S1 (Messenger) is still XL and everything downstream depends on it | delays whole project | Land the thin vertical slice (echo call) from §10 before building out full transaction/deadline semantics |
+| Scope creep back in via "just one more feature" | never ships | New ideas default to §8 (Phase 2) unless they're required for one of the 3 v1 apps to work |
+| Kernel IPC is still the attack surface, even without red-teaming | crashes, not security incidents at this scope | Keep basic fuzzing and unit tests; accept "crashes ugly" over "silently corrupts" as the bar, not full adversarial hardening |
 | Software compositing too slow | UX | damage regions, shared buffers, tight/simple themes, measure early |
-| Multiuser semantics bolt-on | rework | credentials/ownership designed into S0/S1 data structures now |
 | Dual ABI drift | confusion | IDL is the single source of truth; Linux shim is explicitly a guest |
 
 ---
 
-## 10. Success metrics
+## 10. Success metrics (personal-use bar)
 
-**Server-usable:** a headless image boots, starts services, creates users, logs
-in over the console, runs a long-lived daemon as a service account, serves HTTP
-over the LAN, and survives a service crash with automatic restart â€” all
-introspectable via `lazyosctl`/`messengerctl`.
+**Usable:** a headless image boots, starts services, logs in on the console,
+runs a long-lived daemon, serves a TCP echo on the LAN, and survives a service
+crash with automatic restart — introspectable via `lazyosctl`/`messengerctl`.
 
-**Desktop-usable:** a user logs in graphically, runs two XUI apps side by side,
-copies between them, drags a file from the shell into the editor, and sees live
-health/telemetry in Task Manager â€” on software rendering, at interactive latency.
+**Desktop-usable:** you log in graphically, run Files/Editor/Terminal side by
+side, copy between them, and drag a file from the shell into the editor — on
+software rendering, at interactive latency, in a VM you actually enjoy
+booting.
 
-**Fabric health:** every Messenger call is attributable (who called what, when,
-allowed/denied), and the full interface surface is enumerable and documented.
+**Fabric health:** every Messenger call is attributable (who called what,
+when, allowed/denied), and the interface surface is enumerable.
 
 ---
 
-## 11. Immediate next steps (first PRs)
+## 11. Immediate next steps (first PRs) — unchanged
 
 1. **Plan adopted:** milestone **LazyOS Platform**, epic **#52**, stage **S0
-   #53** (tasks #54â€“#62), stage **S1 #63** (tasks #64â€“#70).
-2. **S1 spike (thin vertical slice):** `msg_call` echo between two user tasks â€”
-   handles (#64), parcels (#65), transactions (#66), syscalls + bootstrap +
-   `libmessenger` echo (#69). Proves the kernel surface on the existing ABI.
-3. **S0 groundwork in parallel:** refcounted frames + free (**#54**) unblocks COW
-   correctness and quotas. Soak/unit-test harness is **#62**.
+#53** (tasks #54–#62), stage **S1 #63** (tasks #64–#70).
+2. **S1 spike (thin vertical slice):** `msg_call` echo between two user tasks —
+handles (#64), parcels (#65), transactions (#66), syscalls + bootstrap +
+`libmessenger` echo (#69). Proves the kernel surface on the existing ABI.
+3. **S0 groundwork in parallel:** refcounted frames + free (**#54**) unblocks
+COW correctness. Soak/unit-test harness is **#62**.
 4. **Keep the Linux ABI bench green** as the regression gate for every stage.
 
 ---
 
-*See also:* [Messenger specification](Messenger) Â·
-[Security model](Security-Model) Â· [Linux ABI plan](Linux-ABI-Plan) Â·
-[Xui plan](Xui-on-LazyOS)
-
+*See also:* [[Messenger specification](https://github.com/va1erian/lazyos/wiki/Messenger)](https://github.com/va1erian/lazyos/wiki/Messenger) · [[Security model](https://github.com/va1erian/lazyos/wiki/Security-Model)](https://github.com/va1erian/lazyos/wiki/Security-Model) · [[Linux ABI plan](https://github.com/va1erian/lazyos/wiki/Linux-ABI-Plan)](https://github.com/va1erian/lazyos/wiki/Linux-ABI-Plan) · [[Xui plan](https://github.com/va1erian/lazyos/wiki/Xui-on-LazyOS)](https://github.com/va1erian/lazyos/wiki/Xui-on-LazyOS)
