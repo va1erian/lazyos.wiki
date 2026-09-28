@@ -1,0 +1,389 @@
+# Plan: Rhai as LazyOS's primary scripting, application and shell language
+
+**Goal:** make [Rhai](https://rhai.rs) the language LazyOS users and developers
+use when they don't write Rust. Concretely:
+
+1. **Shell.** The interactive shell (`SH.ELF`, the Terminal app) *is* a Rhai REPL,
+   with a light command syntax for running programs.
+2. **Scripting.** `.rhai` files run like programs (`#!/bin/rhai`), can glue
+   services together over Messenger, and can run as supervised services.
+3. **Applications.** Small GUI apps (Calculator, Settings panes, tray widgets,
+   Task Manager views) can be written in Rhai against xui.
+
+Rust stays the language for the kernel, hot-path services (`xuid`,
+`messengerd`, `keyd`) and anything that is performance- or security-critical.
+BusyBox `sh` on the Linux shim stays as the POSIX-compatibility shell.
+
+This plan replaces the "grow our own Dyon-like interpreter" direction in
+[`dyon-feasibility.md`](https://github.com/va1erian/lazyos/blob/main/docs/dyon-feasibility.md) (option C) now that its
+prerequisite, a user heap, exists.
+
+## Why Rhai (and not Dyon, Lua or the homegrown `user/src/lang`)
+
+| Criterion | Rhai | Homegrown `lang/` | Dyon | Lua (`mlua`) |
+|---|---|---|---|---|
+| Pure Rust, no C toolchain | ✅ | ✅ | ✅ | ❌ C source |
+| `no_std` + `alloc` supported upstream | ✅ `no_std` feature | ✅ | ❌ (see feasibility doc) | ❌ |
+| Embedding API (register Rust fns/types) | ✅ mature | ❌ none yet | ⚠️ | ✅ |
+| Built-in sandbox limits (ops, depth, sizes) | ✅ | ❌ | ❌ | ⚠️ manual |
+| Custom syntax hooks (for shell sugar) | ✅ | n/a | ❌ | ❌ |
+| Maintenance cost to us | low (upstream) | all ours | fork | C + FFI |
+
+The homegrown interpreter (~720 lines across lexer, parser, interp and value) has
+done its job as a proof that ring 3 can host a language. Growing it into a real
+language (functions, closures, maps, modules, error handling, an embedding API)
+repeats work Rhai already ships and tests.
+
+## Where the Rhai host runs: native `no_std`, not the Linux shim
+
+Rhai can be built two ways on LazyOS:
+
+- **Native** (`x86_64-unknown-none`, `#![no_std]` + `alloc`, the `user` crate
+  runtime). This gives direct access to the Messenger client, credentials,
+  `spawn`/`wait`, `clock` and the display syscalls, which is everything the
+  shell and service scripts need. It runs today, without waiting on further
+  `std` work.
+- **`std` via the Linux shim** (`x86_64-unknown-linux-musl`). This is required
+  for anything that links `xui` (see [`xui-plan.md`](https://github.com/va1erian/lazyos/blob/main/docs/xui-plan.md)).
+
+**Decision:** the Rhai *host* is native. All host bindings live in one
+`no_std + alloc` crate so the same bindings also compile into the `std`/xui app
+host later (see phase R5).
+
+## Architecture
+
+```text
+ .rhai scripts / REPL lines / app bundles
+                 │
+       ┌─────────▼──────────┐
+       │  RHAI.ELF (host)   │  one binary: REPL, script runner, service runner
+       │  rhai (no_std)     │
+       ├────────────────────┤
+       │ libs/rhai-lazy     │  host bindings, no_std + alloc:
+       │   os::   proc, fs, clock, creds, env/args
+       │   msg::  Messenger calls, topics, services  (hand-written + midlc-generated)
+       │   ui::   (R5) xui widget bindings, std host only
+       ├────────────────────┤
+       │ user runtime       │  sys.rs, messenger.rs, a heap that frees
+       └────────────────────┘
+```
+
+- **One host binary.** There is no dynamic linking, so every binary that embeds
+  Rhai pays for the whole engine. One `RHAI.ELF` that runs the REPL, scripts and
+  services keeps the image small; `SH.ELF` becomes a small launcher for it, or an
+  alias.
+- **`libs/rhai-lazy`.** This crate holds the engine factory, `Engine`
+  configuration (limits, `on_print`/`on_debug`, module resolver) and every
+  binding module. It is host-testable with `cargo test`, like `libs/messenger`.
+- **Generated service bindings.** `midlc` gets a Rhai backend: for each
+  interface it emits a Rhai module that registers a function per method and a
+  `CustomType` per struct/enum. Every Messenger service is then scriptable with
+  no hand-written glue (`let e = msg::connect("os.lazy.echo.v1"); e.echo("hi", 2)`),
+  and the script API docs are generated from the IDL, like the rest of the API.
+
+## Prerequisites (OS side)
+
+| # | Need | Why | Status |
+|---|---|---|---|
+| P1 | **A freeing user allocator** | The bump allocator never frees (`user/src/heap.rs`). Rhai allocates on every evaluation, so a long-running REPL or service would grow without limit. Replace it with a real allocator (`linked_list_allocator`, which the kernel already uses, or `talc`) over `sbrk`; keep the bump allocator as a feature flag for tiny bins. | missing |
+| P2 | Native file I/O: `open`/`read`/`write`/`close`/`stat`/`readdir` | `read_file` is whole-file, read-only, 8.3 names. Scripts, modules and the shell (`ls`, `cd`, redirection) need the VFS/ext2 the kernel already has. | kernel has it, native ABI lacks it |
+| P3 | `argv`/`env`/`cwd` for native processes | Scripts take arguments; the shell needs `cd`. `service_args` covers services only. | partial |
+| P4 | Pipes between native processes | `ls | grep` in the shell. Messenger channels or a kernel pipe object. | exists for the Linux shim |
+| P5 | `#!` interpreter lookup in `spawn` | `spawn("tool.rhai")` should exec `RHAI.ELF tool.rhai`. | missing |
+| P6 | Interrupt delivery to a native task | Ctrl-C in the REPL must stop a runaway loop (wired to Rhai's `on_progress`). | signals exist for the shim |
+| P7 | Long file names in the image | `.rhai` doesn't fit 8.3; scripts belong on ext2. | ext2 exists |
+
+P1 blocks everything else. P2 and P3 block a useful shell; P4 to P7 can land during
+R2 and R3.
+
+## Phases
+
+Each phase ends with a demo, a serial-log marker for CI (`RHAI:<name>:PASS|FAIL`,
+matching the ABI/test conventions) and QMP screenshots where it is visual.
+
+### R0 — Spike: Rhai boots in ring 3 (S)
+
+- Add `rhai` with `default-features = false, features = ["no_std", ...]` to a
+  new `rhai` bin; the hasher seed comes from build config (Rhai's
+  `no_std` build needs a fixed/compile-time hash seed; verify the current
+  mechanism for the pinned version).
+- Swap in the freeing allocator (P1) for this bin.
+- Evaluate a hard-coded script printing `RHAI:BOOT:PASS`; embed as `RHAI.ELF`.
+- **Measure and record:** stripped ELF size at `opt-level = "s"`/`"z"` + LTO,
+  boot-time read cost, heap high-water mark for a 10k-iteration loop.
+- **Exit:** the numbers are acceptable, or a feature trim list is agreed
+  (`no_custom_syntax`, `no_closure`, `no_module`, `only_i64`, `no_float`
+  are all available as levers).
+
+### R1 — `libs/rhai-lazy` and the script runner (M)
+
+- The engine factory with default limits: `set_max_operations`,
+  `set_max_call_levels`, `set_max_expr_depths`, `set_max_string_size`,
+  `set_max_array_size`, `set_max_map_size`, all tied to the caller's quota class.
+- `on_print`/`on_debug` → `write`; `debug` also → `logd`.
+- The `os` module: `args()`, `env()`, `exit(n)`, `clock()`, `sleep(ms)`,
+  `whoami()`/`creds()`, `spawn(cmd, args) -> Proc`, `Proc.wait()`,
+  `read(path)`, `write(path, s)`, `ls(path) -> [#{name, size, kind}]`.
+- A custom `ModuleResolver` over the VFS (`import "lib/util" as util;`), with a
+  search path of `./`, `~/.lib/rhai`, `/lib/rhai`, and a compiled-AST cache.
+- `RHAI.ELF script.rhai args…`; `#!` support (P5).
+- **Tests:** host `cargo test -p rhai-lazy` for every binding against a mock
+  `sys`; kernel suite unchanged; a boot fixture runs `tests/rhai/*.rhai`.
+
+### R2 — The Rhai shell (M–L)
+
+The shell is Rhai with a command layer on top. A spike against Rhai 1.26.1
+(summarised below) settled how that layer is built: Rhai's own grammar expresses
+every shell *semantic*, but not bare POSIX *text*. Its tokenizer drops
+whitespace and treats `-`, `/`, `*`, `.`, `>` and `&` as operators, so
+`ls -l /home/x.rs` becomes `ls - l / home / x . rs`. Shell syntax therefore
+lives in three layers, each where it fits.
+
+#### Layer 1 — the prompt pre-parser (interactive lines)
+
+At the prompt, a line (or pipeline segment) that starts with a bare word that
+isn't a Rhai keyword, variable or function in scope is a **command**. The shell
+sees the line before Rhai does and rewrites command lines into calls on the
+layer 2 API; everything else goes to Rhai unchanged.
+
+```text
+> ls /home                      # command: spawn ls, stream its output
+> let n = ls("/home").len()     # expression: the os::ls binding, returns an array
+> cat notes.txt | grep todo     # pipeline of commands
+> for f in ls(".") { if f.size > 1000 { print(f.name) } }
+> $(date).trim()                # capture a command's stdout as a string
+> echo.ping()                   # a Messenger call via generated bindings
+> make -j4 &                    # background job
+> jobs; fg 1                    # job control built-ins
+```
+
+- Word splitting, quoting, globbing, `|`, `>`, `>>`, `<`, `2>&1`, `&&`, `||`,
+  `&` and `$(…)` follow POSIX shell rules. `cat a.txt | grep x > out` becomes
+  `(cmd(["cat","a.txt"]) | cmd(["grep","x"])) > "out"` followed by `.run()`.
+- Escapes for the ambiguous cases: `!ls` always means a command, and `(ls)`
+  always means an expression.
+- The pre-parser is a pure function (`&str -> Rewritten`) with a table-driven
+  host test suite, not ad-hoc code in the REPL loop.
+- Because the pre-parser works on whole lines, the `$raw$` terminator issue
+  (below) never arises at the prompt.
+
+#### Layer 2 — the `Cmd` type (pipelines built in code)
+
+Scripts build pipelines as values with Rhai's operator overloading on a custom
+type, which the spike confirmed works:
+
+```rhai
+let p = (cmd(["cat", "notes.txt"]) | cmd(["grep", "todo"])) > "todo.txt";
+p.run();                                    // wait, return the exit status
+let job = p.spawn();                        // background; returns a Job
+for line in cmd(["tail", "-f", "log"]).lines() { … }   // streamed output
+let out = cmd(["date"]).capture().trim();   // like $(date)
+```
+
+- `|` joins stages; `>`, `>>` and `<` set redirections; `.err_to_out()` covers
+  `2>&1`; `.env(k, v)`, `.cwd(p)` configure a stage.
+- **Precedence:** Rhai's built-in precedence for existing operators is fixed,
+  and `>` binds tighter than `|`, so `a | b > f` parses as `a | (b > f)`. That
+  matches shell meaning (the redirect belongs to the last stage), so the
+  overloads attach a redirect to the stage it was applied to, and the
+  pipeline's output is the last stage's. A host test pins this behaviour.
+- A pipe-into-closure operator uses a new custom operator with a precedence we
+  choose (`register_custom_operator("|>", …)` was confirmed to work):
+  `cmd(["ls"]) |> |line| line.ends_with(".rs")`.
+- `.lines()` is a registered Rhai iterator over the process's output pipe, so
+  large outputs stream instead of buffering. Process-to-process pipes are wired
+  by the OS; Rhai is never in the data path between two commands.
+
+#### Layer 3 — `sh "…"` (pasting shell text into a script)
+
+`sh "ls -l *.rs 2>&1 | wc -l"` runs a shell-syntax string through the layer 1
+pre-parser and returns the exit status (`sh_capture "…"` returns stdout). It is
+an ordinary function call on a string, so it ends with `;` like any other Rhai
+statement.
+
+A **bare** form (`sh ls -l *.rs;` with no quotes) is technically possible:
+Rhai's `$raw$` custom-syntax marker (`register_custom_syntax_without_look_ahead_raw`)
+hands the parser the following characters one by one, whitespace included, and
+the spike captured `ls -l  /home/*.rs 2>&1 | grep 'a b' > out.txt &` byte for
+byte. But the raw reader consumes the `;` or newline that ends the command, and
+Rhai then still requires a terminator (the spike needed `;;`), because custom
+syntax only counts as self-terminated when its last matched symbol is `;`, `}`
+or a block. **The bare form is deferred** until that is fixed upstream (a
+proposal to let a raw-syntax parser mark itself terminated) or a clean
+workaround is found.
+
+#### Process control
+
+None of this needs new syntax. Jobs are OS processes and Rhai is
+single-threaded (no async, no generators), so control is through host functions
+and handles:
+
+- `spawn` returns a `Job` with `wait()`, `kill(sig)`, `status()` and `pid`;
+  `wait_any([j1, j2])` waits on several jobs.
+- `&`, `jobs`, `fg`, `bg` and `wait` are shell built-ins over the shell's job
+  table. `Ctrl-Z` needs stop/continue signals for native tasks (the Linux shim
+  already has them; see P6).
+- **Ctrl-C:** the host sets an interrupt flag, and Rhai's `on_progress`
+  callback checks it and aborts the running script with a catchable
+  `Interrupted` error; a foreground child gets the signal instead.
+- `$?`-style status: `last_status()`, and `run()` returns the status, so
+  `if cmd(["make"]).run() == 0 { … }` works without special syntax.
+
+#### Rest of R2
+
+- Built-ins that must affect the shell process: `cd`, `pwd`, `exit`, `export`,
+  `source`, `jobs`, `fg`, `bg`, `wait`, `help`, `history`.
+- Line editing (history, cursor movement, completion of commands, paths and
+  in-scope identifiers), multi-line input when the parser reports an incomplete
+  block, and `~/.rhairc` at startup.
+- Errors print Rhai's position info with a caret under the source line; errors
+  from rewritten command lines point at the original text, not the rewrite.
+- `SH.ELF` becomes the Rhai shell; `user/src/lang/` is removed once the parity
+  checklist (everything the old banner advertises) passes. `logind` starts the
+  Rhai shell as the user's login shell.
+- **Tests:** pre-parser table tests (quoting, globbing, redirections, `&`,
+  `$(…)`, ambiguous words and the `!`/`()` escapes); `Cmd` operator tests
+  including the `a | b > f` precedence case; a guest test that pipes
+  1 MB through `lines()` with a flat heap high-water mark; a Ctrl-C test that
+  interrupts `loop {}` via QMP input.
+- **Exit:** a QMP session script (`tools/screenshot/examples/rhai_shell.json`)
+  types the sample session above and CI checks the serial markers and screenshots.
+
+### R3 — Messenger scripting and Rhai services (M)
+
+- `midlc --emit rhai` generates `libs/generated/src/rhai/*.rs`; the host
+  registers every generated module and exposes them as `msg::<service>`.
+- Hand-written `msg` core: `connect`, `call`, `subscribe(topic, |event| …)`,
+  `publish`, and an event loop (`msg::run()`) built on `Selector`, so a script can
+  wait on several topics and replies.
+- **Services in Rhai:** the `init` manifest gains `exec = "RHAI.ELF /srv/foo.rhai"`
+  entries; a script declares `fn on_call(method, args)` / `fn on_start()` and the
+  host wires heartbeat and shutdown the same way `service!` does. First
+  candidates are policy glue and demos, not core services: an automount notifier
+  and a `healthd` alert rule.
+- `messengerctl` and a new `lazyosctl` gain a `script` subcommand that runs a
+  one-liner against the fabric.
+- **Exit:** a Rhai echo service and a Rhai client exchange a message on boot
+  under `LAZYOS_SERVICES=1`; restart-with-backoff works for a crashing script.
+
+### R4 — Security integration (M)
+
+- A script runs with its process's credentials; there is no ambient authority
+  beyond the process. Engine limits are a second, finer layer, not the security
+  boundary.
+- Script bundles use the existing app manifest (`security-model.md` §6); the
+  sandbox profile is enforced by the kernel on `RHAI.ELF`'s process, so
+  bindings don't reimplement policy.
+- Denied operations surface as a Rhai error that carries the friendly-denial
+  text (`ERR_QUOTA` with usage/limit, policy reason), catchable with
+  `try`/`catch`.
+- `eval` is disabled by default in service and app contexts (`Engine::disable_symbol("eval")`).
+- Audit: `logd` records script start/exit with a hash of the entry script.
+- **Tests:** a script that exceeds each engine limit is stopped with the right
+  error, and a sandboxed script denied a Messenger interface gets a
+  friendly error, not a crash.
+
+### R5 — Applications: Rhai on xui (L; depends on the xui-plan milestones)
+
+The app model mirrors `xui_core::app::App` (Elm-style `update(msg, ui)`), with
+`Msg = Dynamic`:
+
+```rhai
+// calc.rhai
+fn init(ui) {
+    this.n = 0;
+    ui.column([
+        ui.label("0", "display"),
+        ui.button("+1", || #{ kind: "bump" }),
+    ]);
+}
+fn update(msg, ui) {
+    if msg.kind == "bump" { this.n += 1; ui.set_text("display", `${this.n}`); }
+}
+```
+
+- **xui side (general-purpose, lives in the xui repo):** a `xui-rhai` crate
+  that binds the portable widget layer to Rhai. Widget event closures are Rhai
+  `FnPtr`s that return the message, which keeps xui's "events map to `Msg`
+  through closures given at construction" rule. Design values stay `Dip`, and
+  widgets use theme tokens only, so dark mode and the Win95 theme apply to
+  script apps for free. Nothing in it is LazyOS-specific, so it also works on
+  Windows/Linux/macOS xui apps.
+- **LazyOS side:** an app host (`std`, Linux shim) that links `xui` +
+  `xui-rhai` + `rhai-lazy` and runs `app.rhai` from a bundle. Until xui runs on
+  LazyOS, an interim `ui` module over the native display protocol
+  (`display_bind`/`present`/`input_poll`, as `xdemo` does) is enough for
+  simple panels.
+- First apps: Calculator, a Settings pane, a Task Manager view over
+  `messengerctl` data.
+- **Exit:** the Calculator runs in a LazyOS window in light and dark themes,
+  with screenshots captured by the existing pipeline.
+
+### R6 — Developer experience (S–M, continuous)
+
+- `help(fn)` in the REPL from Rhai's function metadata and IDL doc comments.
+- `docs/rhai/`: a language primer for LazyOS, a module reference generated
+  from `rhai-lazy` + `midlc`, and a cookbook (file ops, services, apps).
+- `rhai --check file.rhai` (compile only) and `rhai fmt` later.
+- The MCP debug bridge (`mcp-debug-bridge.md`) gains an `eval_rhai` tool that
+  runs a snippet inside the guest. This is debug builds only and gives agents a
+  structured query surface instead of OCR over `messengerctl`.
+
+## Language-level decisions
+
+| Topic | Decision | Reason |
+|---|---|---|
+| Numbers | `i64` + `f64` (Rhai defaults) | Shell math and sizes need integers; the old interpreter was `f64`-only. |
+| Strings | Rhai `ImmutableString` | Cheap clones between shell stages. |
+| Modules | Allowed, via the VFS resolver | Shared libraries of scripts (`/lib/rhai`). |
+| Custom syntax | Not used for the shell in the first release: the prompt uses a pre-parser, scripts use the `Cmd` type and `sh "…"` | Keeps scripts portable Rhai; the `$raw$` form waits on the terminator issue (R2). |
+| Operators | Overload `\|`, `>`, `>>`, `<` on `Cmd`; one custom operator `\|>` | Verified in the spike; no change to Rhai's grammar. |
+| `sync` feature | Off | User processes are single-threaded; `Rc` is smaller and faster. |
+| Config files | Stay declarative (TOML / config registry) | Config must not be Turing-complete; Rhai is for hooks and policy glue, not for manifests. |
+
+## Testing
+
+- **Host:** `cargo test -p rhai-lazy` (bindings against a mock `sys`), pre-parser
+  table tests, and `midlc` golden tests for the Rhai emitter (`test_midlc.py`).
+- **Guest:** a `LAZYOS_RHAI_TESTS=1` image runs `tests/rhai/*.rhai` and prints
+  `RHAI:<name>:PASS|FAIL`, ending with `RHAI:SUMMARY`; wired into
+  `tools/test/run.py` or a sibling runner and a CI workflow.
+- **Soak:** a script that loops 1M iterations allocating strings/maps, run under
+  the freeing allocator, asserts a flat heap high-water mark (this catches a
+  regression back to the bump allocator).
+- **Visual:** QMP session scripts for the shell (R2) and apps (R5).
+
+## Risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Binary size / boot read time | Slower boot, larger image | One shared host binary; feature trimming; measure in R0 before committing. |
+| Tree-walking speed + soft-float on `x86_64-unknown-none` | Slow numeric scripts | Keep hot paths in Rust; expose fast Rust built-ins (sort, search, parse); cache compiled ASTs. |
+| Allocator swap destabilises existing bins | Regressions across services | Opt-in per bin first (feature flag), then flip the default once the kernel suite and service boot are green. |
+| Shell sugar ambiguity (`ls` the command vs. `ls` a variable) | Surprising behaviour | Scope-aware rule plus an explicit escape: `!ls` always means a command, and `(ls)` always means an expression. Documented and tested. |
+| Operator precedence is fixed for built-in operators | `a \| b > f` groups as `a \| (b > f)` | Matches shell meaning; the `Cmd` overloads are written for it and a test pins it. New operators (`\|>`) get an explicit precedence. |
+| `$raw$` custom syntax consumes its terminator | Bare `sh ls -l` in scripts needs `;;` | Ship `sh "…"` (a string) instead; revisit the bare form upstream. |
+| Upstream `no_std` breakage | Blocked upgrades | Pin the version; a CI job builds `rhai-lazy` for `x86_64-unknown-none` on every bump. |
+| FPU/SSE state across context switches | Corrupted floats under preemption if user code ever uses SSE | Native bins are soft-float today; confirm, and add an `fxsave`/`xsave` test to the kernel suite before any SSE-using host (the `std` app host). |
+
+## Effort
+
+- R0: days. R1: ~1–2 weeks. R2: ~2–3 weeks (pre-parser, `Cmd`, job control). R3: ~1–2 weeks. R4: ~1 week.
+- R5: weeks, gated on the xui-plan milestones (`std` + canvas painter on LazyOS).
+- P1 (allocator) and P2 (native file ABI) are the long poles and are useful
+  beyond Rhai.
+
+## Smallest first step
+
+**P1 + R0 in one PR:** a freeing user allocator behind a feature flag, and a
+`RHAI.ELF` that evaluates `print("RHAI:BOOT:PASS")` in ring 3, with the ELF size
+and heap numbers recorded in the PR. Every later phase depends on those numbers.
+
+## Open questions
+
+1. Should `SH.ELF` become the Rhai shell directly, or ship as `RSH.ELF` alongside
+   it until R2 parity?
+2. Are core services ever allowed to be Rhai, or only glue/demo services?
+3. Which Rhai version to pin, and do we vendor it for reproducible offline builds?
+4. For R5, bind xui widgets one by one (explicit, typed) or through a generic
+   builder (`ui.widget("button", #{…})`)? Explicit is recommended for error messages and docs.
