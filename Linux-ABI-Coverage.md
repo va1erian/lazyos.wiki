@@ -8,15 +8,15 @@ Syscalls exercised: **45** | implemented: **44** | unimplemented: **1**
 
 | nr | name | hits |
 |---|---|---|
-| 0 | read | 3 |
-| 1 | write | 10 |
+| 0 | read | 2 |
+| 1 | write | 9 |
 | 2 | open | 2 |
 | 3 | close | 4 |
-| 5 | fstat | 2 |
+| 5 | fstat | 1 |
 | 7 | poll | 11 |
 | 9 | mmap | 11 |
 | 10 | mprotect | 11 |
-| 11 | munmap | 10 |
+| 11 | munmap | 8 |
 | 12 | brk | 11 |
 | 13 | rt_sigaction | 11 |
 | 14 | rt_sigprocmask | 11 |
@@ -44,7 +44,7 @@ Syscalls exercised: **45** | implemented: **44** | unimplemented: **1**
 | 218 | set_tid_address | 11 |
 | 228 | clock_gettime | 2 |
 | 230 | clock_nanosleep | 1 |
-| 231 | exit_group | 6 |
+| 231 | exit_group | 5 |
 | 232 | epoll_wait | 1 |
 | 233 | epoll_ctl | 1 |
 | 288 | accept4 | 1 |
