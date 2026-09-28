@@ -16,7 +16,7 @@ Syscalls exercised: **24** | implemented: **24** | unimplemented: **0**
 | 7 | poll | 6 |
 | 9 | mmap | 6 |
 | 10 | mprotect | 6 |
-| 11 | munmap | 6 |
+| 11 | munmap | 5 |
 | 12 | brk | 6 |
 | 13 | rt_sigaction | 6 |
 | 14 | rt_sigprocmask | 6 |
@@ -30,7 +30,7 @@ Syscalls exercised: **24** | implemented: **24** | unimplemented: **0**
 | 218 | set_tid_address | 6 |
 | 228 | clock_gettime | 1 |
 | 230 | clock_nanosleep | 1 |
-| 231 | exit_group | 5 |
+| 231 | exit_group | 4 |
 | 318 | getrandom | 1 |
 
 ## Unimplemented (returned `-ENOSYS`)
