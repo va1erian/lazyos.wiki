@@ -30,7 +30,7 @@ Syscalls exercised: **24** | implemented: **24** | unimplemented: **0**
 | 218 | set_tid_address | 6 |
 | 228 | clock_gettime | 1 |
 | 230 | clock_nanosleep | 1 |
-| 231 | exit_group | 4 |
+| 231 | exit_group | 5 |
 | 318 | getrandom | 1 |
 
 ## Unimplemented (returned `-ENOSYS`)
