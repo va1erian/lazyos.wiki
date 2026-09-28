@@ -9,7 +9,7 @@ Syscalls exercised: **24** | implemented: **24** | unimplemented: **0**
 | nr | name | hits |
 |---|---|---|
 | 0 | read | 1 |
-| 1 | write | 6 |
+| 1 | write | 5 |
 | 2 | open | 1 |
 | 3 | close | 1 |
 | 5 | fstat | 1 |
@@ -30,7 +30,7 @@ Syscalls exercised: **24** | implemented: **24** | unimplemented: **0**
 | 218 | set_tid_address | 6 |
 | 228 | clock_gettime | 1 |
 | 230 | clock_nanosleep | 1 |
-| 231 | exit_group | 6 |
+| 231 | exit_group | 5 |
 | 318 | getrandom | 1 |
 
 ## Unimplemented (returned `-ENOSYS`)
