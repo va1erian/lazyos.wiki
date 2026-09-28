@@ -9,8 +9,8 @@ Syscalls exercised: **59** | implemented: **56** | unimplemented: **3**
 | nr | name | hits |
 |---|---|---|
 | 0 | read | 4 |
-| 1 | write | 11 |
-| 2 | open | 3 |
+| 1 | write | 10 |
+| 2 | open | 2 |
 | 3 | close | 5 |
 | 4 | stat | 1 |
 | 5 | fstat | 2 |
@@ -19,7 +19,7 @@ Syscalls exercised: **59** | implemented: **56** | unimplemented: **3**
 | 8 | lseek | 1 |
 | 9 | mmap | 13 |
 | 10 | mprotect | 13 |
-| 11 | munmap | 13 |
+| 11 | munmap | 12 |
 | 12 | brk | 13 |
 | 13 | rt_sigaction | 13 |
 | 14 | rt_sigprocmask | 13 |
@@ -54,7 +54,7 @@ Syscalls exercised: **59** | implemented: **56** | unimplemented: **3**
 | 218 | set_tid_address | 13 |
 | 228 | clock_gettime | 2 |
 | 230 | clock_nanosleep | 1 |
-| 231 | exit_group | 12 |
+| 231 | exit_group | 11 |
 | 232 | epoll_wait | 1 |
 | 233 | epoll_ctl | 1 |
 | 257 | openat | 1 |
