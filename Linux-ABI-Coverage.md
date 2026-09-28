@@ -19,7 +19,7 @@ Syscalls exercised: **43** | implemented: **40** | unimplemented: **3**
 | 8 | lseek | 1 |
 | 9 | mmap | 10 |
 | 10 | mprotect | 10 |
-| 11 | munmap | 7 |
+| 11 | munmap | 8 |
 | 12 | brk | 10 |
 | 13 | rt_sigaction | 10 |
 | 14 | rt_sigprocmask | 10 |
@@ -43,7 +43,7 @@ Syscalls exercised: **43** | implemented: **40** | unimplemented: **3**
 | 218 | set_tid_address | 10 |
 | 228 | clock_gettime | 1 |
 | 230 | clock_nanosleep | 1 |
-| 231 | exit_group | 6 |
+| 231 | exit_group | 5 |
 | 257 | openat | 1 |
 | 263 | unlinkat | 1 |
 | 293 | pipe2 | 1 |
