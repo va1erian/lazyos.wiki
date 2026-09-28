@@ -43,7 +43,7 @@ Syscalls exercised: **43** | implemented: **40** | unimplemented: **3**
 | 218 | set_tid_address | 11 |
 | 228 | clock_gettime | 1 |
 | 230 | clock_nanosleep | 1 |
-| 231 | exit_group | 6 |
+| 231 | exit_group | 8 |
 | 257 | openat | 1 |
 | 263 | unlinkat | 1 |
 | 293 | pipe2 | 1 |
