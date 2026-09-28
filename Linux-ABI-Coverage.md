@@ -19,7 +19,7 @@ Syscalls exercised: **43** | implemented: **40** | unimplemented: **3**
 | 8 | lseek | 1 |
 | 9 | mmap | 11 |
 | 10 | mprotect | 11 |
-| 11 | munmap | 9 |
+| 11 | munmap | 8 |
 | 12 | brk | 11 |
 | 13 | rt_sigaction | 11 |
 | 14 | rt_sigprocmask | 11 |
