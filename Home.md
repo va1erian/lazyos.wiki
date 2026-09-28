@@ -20,7 +20,7 @@ scheduling and a terminal multiplexer.
   the Linux-ABI route vs. a native `std` port).
 - **[[Xui on LazyOS]]** — running an `xui` app in the tiny-skia software canvas
   renderer inside a LazyOS window.
-- **[[Dyon on LazyOS]]** — feasibility of a Dyon-based interpreter.
+- **[[Rhai on LazyOS]]** — feasibility of a Rhai-based interpreter.
 - **[[Platform Plan]]** — the master roadmap: a Messenger-native, multiuser
   LazyOS with a GUI, desktop shell, networking, and friendly/transparent/secure
   design.
