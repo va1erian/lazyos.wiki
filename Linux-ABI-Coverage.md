@@ -9,7 +9,7 @@ Syscalls exercised: **39** | implemented: **32** | unimplemented: **7**
 | nr | name | hits |
 |---|---|---|
 | 0 | read | 2 |
-| 1 | write | 11 |
+| 1 | write | 9 |
 | 2 | open | 3 |
 | 3 | close | 3 |
 | 4 | stat | 1 |
@@ -19,7 +19,7 @@ Syscalls exercised: **39** | implemented: **32** | unimplemented: **7**
 | 8 | lseek | 1 |
 | 9 | mmap | 11 |
 | 10 | mprotect | 11 |
-| 11 | munmap | 11 |
+| 11 | munmap | 9 |
 | 12 | brk | 11 |
 | 13 | rt_sigaction | 11 |
 | 14 | rt_sigprocmask | 11 |
@@ -38,7 +38,7 @@ Syscalls exercised: **39** | implemented: **32** | unimplemented: **7**
 | 218 | set_tid_address | 11 |
 | 228 | clock_gettime | 1 |
 | 230 | clock_nanosleep | 1 |
-| 231 | exit_group | 11 |
+| 231 | exit_group | 9 |
 | 318 | getrandom | 1 |
 
 ## Unimplemented (returned `-ENOSYS`)
