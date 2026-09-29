@@ -27,6 +27,7 @@ scheduling and a terminal multiplexer.
 - **[[Messenger]]** — the system fabric: kernel-mediated RPC and pub/sub
   specification (handles, parcels, topics, IDL, introspection).
 - **[[Security Model]]** — identity, permissions, sandboxing, secrets, and audit.
+- **[[Driver Architecture Plan]]** — a generic two-tier driver model (kernel device core + unprivileged userspace drivers) integrated with Messenger and the security model; first drivers are QEMU's virtio-net and virtio-sound.
 
 ## Make targets
 
