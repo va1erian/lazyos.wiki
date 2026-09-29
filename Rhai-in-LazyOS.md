@@ -18,6 +18,54 @@ This plan replaces the "grow our own Dyon-like interpreter" direction in
 [`dyon-feasibility.md`](https://github.com/va1erian/lazyos/blob/main/docs/dyon-feasibility.md) (option C) now that its
 prerequisite, a user heap, exists.
 
+## Status update (2026-09-29): what changed since this plan was written
+
+- **The homegrown shell is gone.** [#254](https://github.com/va1erian/lazyos/issues/254)
+  / [#291](https://github.com/va1erian/lazyos/pull/291) deleted `libs/lang`,
+  `user/src/lang`, `SH.ELF` and the DOS built-ins. **BusyBox `sh`** (static musl,
+  Linux ABI) is now the console and desktop-Terminal shell, and `logind` starts
+  it. So "R2 replaces `SH.ELF`" and its parity checklist no longer apply: the
+  Rhai shell becomes an **additional, opt-in shell** next to `sh`, and only
+  becomes a candidate for the login shell once it has parity and the pty has job
+  control ([#162](https://github.com/va1erian/lazyos/issues/162)).
+- **Design stance: compose with Unix, don't replace it.** The Rhai host is an
+  ordinary command (`rhai -e 'expr'`, `rhai script.rhai`, bare `rhai` for the
+  REPL) that reads stdin, writes stdout and sets an exit code, so it works in
+  `sh` pipelines (`rhai -e 'svc.list()' | grep x`) and as `#!/bin/rhai`. Process
+  plumbing (pipes, job control, redirection) stays with `sh`; scripts get the
+  same power through `Cmd`/`sh "…"` (layers 2 and 3 below).
+- **The host can now run on the Linux ABI.** The shim passes std, threads,
+  epoll, unix sockets, `fork`/`execve` and BusyBox, and `xui-app` already reaches
+  Messenger and the display from musl binaries. A `std` (musl) host therefore
+  gets the file API, argv/env/cwd, pipes and signals for free, which makes
+  P1–P6 below largely moot (musl's `malloc` frees). **Proposed:** start R0 with
+  the musl host to unblock quickly, keep `libs/rhai-lazy` `no_std + alloc` so the
+  native build stays possible as a size-optimised option, and decide native vs
+  musl from the R0 size/boot numbers.
+- **Native programs from a script or `sh`** need the `execve` shim tracked in
+  [#315](https://github.com/va1erian/lazyos/issues/315) (spawn a native ELF as a
+  child and wait); `cmd(["top"])` would go through it. Capturing native output
+  through pipes needs native stdout to become a real descriptor (not part of
+  #315's minimum).
+- **Prerequisite status:** P1 n/a for the musl host; P2 satisfied via the ABI;
+  P3 satisfied for Linux-ABI processes; P4 pipes exist (shim); P5 `#!` lookup
+  must be verified in the shim's `execve`; P6 signals exist, interactive
+  Ctrl-C/job control needs the pty.
+- **Suggested reordering:** the highest-leverage step is R3's
+  `midlc --emit rhai`, because every current and future service becomes
+  scriptable for free. Proposed order: **R0 (musl host, `os` module, REPL) → R3
+  (`msg`, generated bindings, `on(topic, fn)` event loop) → R1 polish → R2 shell
+  → R4 → R5**. R3 can start with an untyped `msg.request(service, method, #{…})`
+  before the generator lands.
+- **R5 has a concrete starting point:** the `xui-rhai` crate extracted in
+  [lazyrad#78](https://github.com/va1erian/lazyrad/pull/78) (Rhai ⟷ xui forms,
+  with an `EngineSetup` trait so other crates register their own functions).
+  System bindings plug into the same trait, so one script can both call
+  Messenger services and build forms.
+- **Scope guard:** keep scripting a thin, capability-checked veneer over
+  Messenger. Scripts run with the caller's credentials (no ambient authority),
+  engine limits are a second layer, and `eval` stays off in service contexts.
+
 ## Why Rhai (and not Dyon, Lua or the homegrown `user/src/lang`)
 
 | Criterion | Rhai | Homegrown `lang/` | Dyon | Lua (`mlua`) |
@@ -238,9 +286,10 @@ and handles:
   block, and `~/.rhairc` at startup.
 - Errors print Rhai's position info with a caret under the source line; errors
   from rewritten command lines point at the original text, not the rewrite.
-- `SH.ELF` becomes the Rhai shell; `user/src/lang/` is removed once the parity
-  checklist (everything the old banner advertises) passes. `logind` starts the
-  Rhai shell as the user's login shell.
+- *(Superseded, see the status update.)* `user/src/lang/` and `SH.ELF` are already
+  removed and BusyBox `sh` is the system shell. The Rhai shell ships as an extra
+  command; making it the login shell is a later decision gated on parity and pty
+  job control.
 - **Tests:** pre-parser table tests (quoting, globbing, redirections, `&`,
   `$(…)`, ambiguous words and the `!`/`()` escapes); `Cmd` operator tests
   including the `a | b > f` precedence case; a guest test that pipes
@@ -381,8 +430,8 @@ and heap numbers recorded in the PR. Every later phase depends on those numbers.
 
 ## Open questions
 
-1. Should `SH.ELF` become the Rhai shell directly, or ship as `RSH.ELF` alongside
-   it until R2 parity?
+1. ~~Should `SH.ELF` become the Rhai shell directly?~~ Resolved by #254: BusyBox
+   `sh` is the system shell and the Rhai shell ships alongside it.
 2. Are core services ever allowed to be Rhai, or only glue/demo services?
 3. Which Rhai version to pin, and do we vendor it for reproducible offline builds?
 4. For R5, bind xui widgets one by one (explicit, typed) or through a generic
