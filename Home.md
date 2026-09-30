@@ -28,6 +28,7 @@ scheduling and a terminal multiplexer.
   specification (handles, parcels, topics, IDL, introspection).
 - **[[Security Model]]** — identity, permissions, sandboxing, secrets, and audit.
 - **[[Driver Architecture Plan]]** — a generic two-tier driver model (kernel device core + unprivileged userspace drivers) integrated with Messenger and the security model; first drivers are QEMU's virtio-net and virtio-sound.
+- **[[Shutdown Plan]]** — structured, hygienic shutdown: `init` orchestrates a reverse-dependency, deadline-bounded userspace teardown before the kernel `power()` call.
 
 ## Make targets
 
