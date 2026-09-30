@@ -3,9 +3,9 @@
 A structured, hygienic shutdown for LazyOS: `init` orchestrates an orderly
 userspace teardown, then hands the machine to the kernel's `power()` syscall.
 This plan builds on the existing kernel power path and the `messenger_async`
-graceful-stop clause. See also [`platform-plan.md`]([[Platform Plan]]),
+graceful-stop clause. See also [[Platform Plan]],
 [`architecture/processes.md`](https://github.com/va1erian/lazyos/blob/main/docs/architecture/processes.md) and
-[`messenger.md`]([[Messenger]]).
+[[Messenger]].
 
 ## 1. Where we are today
 
