@@ -29,7 +29,7 @@ Syscalls exercised: **82** | implemented: **80** | unimplemented: **2**
 | 18 | pwrite64 | 1 |
 | 20 | writev | 1 |
 | 25 | mremap | 1 |
-| 33 | dup2 | 1 |
+| 33 | dup2 | 2 |
 | 39 | getpid | 2 |
 | 40 | sendfile | 1 |
 | 41 | socket | 1 |
@@ -48,7 +48,7 @@ Syscalls exercised: **82** | implemented: **80** | unimplemented: **2**
 | 61 | wait4 | 3 |
 | 62 | kill | 1 |
 | 63 | uname | 1 |
-| 72 | fcntl | 8 |
+| 72 | fcntl | 9 |
 | 74 | fsync | 2 |
 | 75 | fdatasync | 1 |
 | 77 | ftruncate | 1 |
@@ -58,7 +58,7 @@ Syscalls exercised: **82** | implemented: **80** | unimplemented: **2**
 | 82 | rename | 3 |
 | 83 | mkdir | 4 |
 | 84 | rmdir | 2 |
-| 87 | unlink | 4 |
+| 87 | unlink | 5 |
 | 89 | readlink | 1 |
 | 90 | chmod | 1 |
 | 92 | chown | 1 |
@@ -70,9 +70,9 @@ Syscalls exercised: **82** | implemented: **80** | unimplemented: **2**
 | 158 | arch_prctl | 19 |
 | 186 | gettid | 3 |
 | 202 | futex | 2 |
-| 217 | getdents64 | 4 |
+| 217 | getdents64 | 5 |
 | 218 | set_tid_address | 19 |
-| 228 | clock_gettime | 2 |
+| 228 | clock_gettime | 3 |
 | 230 | clock_nanosleep | 1 |
 | 231 | exit_group | 19 |
 | 232 | epoll_wait | 1 |
