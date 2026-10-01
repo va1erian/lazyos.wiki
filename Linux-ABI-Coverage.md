@@ -68,7 +68,7 @@ Syscalls exercised: **82** | implemented: **80** | unimplemented: **2**
 | 131 | sigaltstack | 18 |
 | 137 | statfs | 1 |
 | 158 | arch_prctl | 19 |
-| 186 | gettid | 2 |
+| 186 | gettid | 3 |
 | 202 | futex | 2 |
 | 217 | getdents64 | 5 |
 | 218 | set_tid_address | 19 |
