@@ -63,7 +63,7 @@ Syscalls exercised: **83** | implemented: **81** | unimplemented: **2**
 | 90 | chmod | 1 |
 | 92 | chown | 1 |
 | 102 | getuid | 1 |
-| 107 | setgid | 1 |
+| 107 | geteuid | 1 |
 | 110 | getppid | 1 |
 | 131 | sigaltstack | 20 |
 | 137 | statfs | 1 |
