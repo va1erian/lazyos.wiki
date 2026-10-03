@@ -9,20 +9,20 @@ Syscalls exercised: **89** | implemented: **88** | unimplemented: **1**
 | nr | name | hits |
 |---|---|---|
 | 0 | read | 12 |
-| 1 | write | 23 |
+| 1 | write | 22 |
 | 2 | open | 12 |
 | 3 | close | 14 |
 | 4 | stat | 8 |
 | 5 | fstat | 9 |
 | 6 | lstat | 4 |
-| 7 | poll | 22 |
+| 7 | poll | 21 |
 | 8 | lseek | 3 |
-| 9 | mmap | 23 |
-| 10 | mprotect | 22 |
-| 11 | munmap | 23 |
-| 12 | brk | 23 |
-| 13 | rt_sigaction | 23 |
-| 14 | rt_sigprocmask | 23 |
+| 9 | mmap | 22 |
+| 10 | mprotect | 21 |
+| 11 | munmap | 22 |
+| 12 | brk | 22 |
+| 13 | rt_sigaction | 22 |
+| 14 | rt_sigprocmask | 22 |
 | 15 | rt_sigreturn | 3 |
 | 16 | ioctl | 2 |
 | 17 | pread64 | 1 |
@@ -50,7 +50,7 @@ Syscalls exercised: **89** | implemented: **88** | unimplemented: **1**
 | 60 | exit | 3 |
 | 61 | wait4 | 5 |
 | 62 | kill | 2 |
-| 63 | uname | 2 |
+| 63 | uname | 1 |
 | 72 | fcntl | 12 |
 | 73 | flock | 1 |
 | 74 | fsync | 2 |
@@ -70,17 +70,17 @@ Syscalls exercised: **89** | implemented: **88** | unimplemented: **1**
 | 102 | getuid | 1 |
 | 107 | geteuid | 1 |
 | 110 | getppid | 2 |
-| 131 | sigaltstack | 22 |
+| 131 | sigaltstack | 21 |
 | 137 | statfs | 1 |
-| 158 | arch_prctl | 23 |
+| 158 | arch_prctl | 22 |
 | 186 | gettid | 4 |
 | 200 | tkill | 1 |
 | 202 | futex | 3 |
 | 217 | getdents64 | 5 |
-| 218 | set_tid_address | 23 |
-| 228 | clock_gettime | 4 |
+| 218 | set_tid_address | 22 |
+| 228 | clock_gettime | 3 |
 | 230 | clock_nanosleep | 1 |
-| 231 | exit_group | 23 |
+| 231 | exit_group | 22 |
 | 233 | epoll_ctl | 1 |
 | 257 | openat | 3 |
 | 262 | newfstatat | 1 |
@@ -94,7 +94,7 @@ Syscalls exercised: **89** | implemented: **88** | unimplemented: **1**
 | 295 | preadv | 1 |
 | 296 | pwritev | 1 |
 | 302 | prlimit64 | 1 |
-| 318 | getrandom | 2 |
+| 318 | getrandom | 1 |
 | 332 | statx | 2 |
 
 ## Unimplemented (returned `-ENOSYS`)
