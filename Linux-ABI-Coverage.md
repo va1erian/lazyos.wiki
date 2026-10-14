@@ -117,4 +117,4 @@ Syscalls exercised: **105** | implemented: **104** | unimplemented: **1**
 
 | nr | name | hits |
 |---|---|---|
-| 326 | copy_file_range | 1 |
+| 326 | copy_file_range | 2 |
